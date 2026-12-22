@@ -1,0 +1,9 @@
+node_modules/
+dist-web/
+app/dist/
+app/android/
+.wrangler/
+*.jks
+*.enc
+.dev.vars
+backups/

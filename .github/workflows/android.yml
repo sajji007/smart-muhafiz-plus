@@ -1,0 +1,47 @@
+# Builds the Android app. Started by hand: Actions > Android app > Run workflow.
+# APK = to try on phones. AAB = for Play Store. Signed with the owner's key when these repository secrets exist:
+#   ANDROID_UPLOAD_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them a throwaway test key is used: such an APK cannot be updated by a later one and must not go to Play Store.
+name: Android app
+on:
+  workflow_dispatch:
+    inputs:
+      server: { description: 'Server address the app talks to', required: true, default: 'https://muhafiz.zahi.pk' }
+      version_name: { description: 'Version, e.g. 1.0.0', required: true, default: '1.0.0' }
+      version_code: { description: 'Build number, higher than the last one', required: true, default: '1' }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - run: npm ci
+      - name: Make the Android project
+        env: { SERVER: '${{ inputs.server }}', VNAME: '${{ inputs.version_name }}', VCODE: '${{ inputs.version_code }}' }
+        run: node scripts/android.mjs "$SERVER" "$VNAME" "$VCODE"
+      - name: Signing key
+        env:
+          KS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KK: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KP" ] || [ -z "$KA" ] || [ -z "$KK" ]; then echo "::warning::No signing key set. This is a TEST build, not for Play Store."; exit 0; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/upload.jks" "$KP" "$KA" "$KK" > app/android/key.properties
+      - name: Build APK and AAB
+        working-directory: app/android
+        run: chmod +x gradlew && ./gradlew --no-daemon lintVitalRelease assembleRelease bundleRelease
+      - name: Collect
+        env: { VNAME: '${{ inputs.version_name }}' }
+        run: |
+          mkdir out && cp app/android/app/build/outputs/apk/release/*.apk "out/SmartMuhafizPlus-$VNAME.apk" && cp app/android/app/build/outputs/bundle/release/*.aab "out/SmartMuhafizPlus-$VNAME.aab"
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)" dump badging "out/SmartMuhafizPlus-$VNAME.apk" | grep -E "^package:|application-label:|targetSdk|uses-permission"
+      - uses: actions/upload-artifact@v4
+        with: { name: smart-muhafiz-plus-android, path: out/, retention-days: 7 }
+      - if: always()
+        run: rm -f app/android/key.properties "$RUNNER_TEMP/upload.jks"

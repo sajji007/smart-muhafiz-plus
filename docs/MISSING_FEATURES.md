@@ -1,7 +1,7 @@
 # Missing or limited features
 | Item | State | Why / what is needed |
 |---|---|---|
-| APK and AAB | Not built | Run the "Android app" workflow in GitHub |
+| Play Store build | Test APK and AAB build works | Needs the permanent signing key (four repository secrets) |
 | Instant alerts when the app is closed | Code ready | Firebase project: 4 public values in admin Settings, `FCM_SERVICE_ACCOUNT` on the server. Until then Android checks about every 15 minutes, and every minute or so while sharing is on |
 | Automatic SOS by SMS | Built, switched off | Needs a paid SMS service that accepts a JSON POST: set `SMS_GATEWAY_URL` and `SMS_GATEWAY_TOKEN`, then switch on `sms` in admin Settings. A service with another format needs a small change in `backend/src/outbound.js`. Until then the app opens a ready SMS or WhatsApp message |
 | Urgent alerts by email | Built, switched off | Set `EMAIL_API_KEY` and `EMAIL_FROM` (made for Resend), then switch on `email` |

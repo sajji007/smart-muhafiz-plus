@@ -14,12 +14,12 @@ The owner confirmed that no earlier source code exists, so this is a new build.
 | 14 Plans | Built. Prices empty until the owner sets them. Payments checked by hand |
 | 15 Security and backup | Built. Two-step admin sign-in, daily backup workflow. Restore tested on a local database |
 | 16 Testing | 36 server tests and 3 browser runs pass. See `docs/TESTING_REPORT.md` |
-| 17 Android APK / AAB | Project and build workflow ready. NOT BUILT YET: Google's Android libraries cannot be reached from the workspace where this was written |
+| 17 Android APK / AAB | Built on GitHub on 22 December 2026 (run 51113148446) with a throwaway test key. Not yet installed on a real phone. For Play Store a permanent signing key is needed |
 
 Play Store texts and pictures are in `store/`.
 
 ## Waiting for the owner (he wants to do these last; steps in `docs/AAKHRI_QADAM.md`)
-1. A GitHub repository, to build the APK and AAB.
+1. Done: repository `sajji007/smart-muhafiz-plus`. It is public; making it private protects the code and lets the daily backup run.
 2. A yes to put the server on Cloudflare, and the address to use.
 3. A Firebase project (free) for instant SOS alerts. Without it a closed app may get an alert 15 minutes late or later.
 4. Plan prices and payment instructions.

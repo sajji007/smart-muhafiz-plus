@@ -10,4 +10,4 @@
 - Caregivers see guardians and only the people assigned to them.
 - Free plan: 6 members, 2 zones, 2 days of history, 5 reminders. All can be changed in the admin panel.
 
-**Not finished:** the APK/AAB is not built, no real phone was used, and nothing is online. Details: `PROJECT_STATUS.md`, `docs/MISSING_FEATURES.md`, `docs/TESTING_REPORT.md`.
+**Not finished:** the APK/AAB is a test build only (no permanent signing key yet), no real phone was used, and nothing is online. Details: `PROJECT_STATUS.md`, `docs/MISSING_FEATURES.md`, `docs/TESTING_REPORT.md`.

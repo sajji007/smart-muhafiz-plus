@@ -1,5 +1,5 @@
 # Daily encrypted backup at about 3:20 AM Pakistan time, restored in memory as a check, kept 14 days in this repository's Actions.
-# Does nothing until the secrets CLOUDFLARE_API_TOKEN and BACKUP_KEY exist. Keep the repository private.
+# Does nothing until the secrets CLOUDFLARE_API_TOKEN and BACKUP_KEY exist. Runs ONLY in a private repository: in a public one anybody could download the (encrypted) file.
 name: Daily backup
 on:
   schedule: [{ cron: '20 22 * * *' }]
@@ -7,6 +7,7 @@ on:
 permissions: { contents: read }
 jobs:
   backup:
+    if: github.event.repository.private # a PUBLIC repository would let anyone download the backup file
     runs-on: ubuntu-latest
     env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', BACKUP_KEY: '${{ secrets.BACKUP_KEY }}', WRANGLER_SEND_METRICS: 'false' }
     steps:

@@ -1,5 +1,5 @@
 # Backup and disaster recovery
-The workflow "Daily backup" does this every night once its two secrets exist, and keeps 14 days. By hand it needs Node 22 and `npx wrangler login` (or `CLOUDFLARE_API_TOKEN`), and the real database id in `backend/wrangler.toml`.
+The workflow "Daily backup" does this every night once its two secrets exist, but only while the repository is private (in a public one anybody could download the file), and keeps 14 days. By hand it needs Node 22 and `npx wrangler login` (or `CLOUDFLARE_API_TOKEN`), and the real database id in `backend/wrangler.toml`.
 
     BACKUP_KEY="long secret" node scripts/backup.mjs make --keep 14     # daily; encrypted (AES-256-GCM), then opened and counted as a check
     BACKUP_KEY="..." node scripts/backup.mjs check backups/FILE.enc

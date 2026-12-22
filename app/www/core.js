@@ -24,10 +24,11 @@ export const avatar = (m, sm) => h(`span.av${sm ? '.sm' : ''}`, { 'aria-hidden':
 export function toast(msg) { document.querySelector('.toast')?.remove(); const e = h('div.toast', { role: 'status' }, msg); document.body.append(e); setTimeout(() => e.remove(), 4200); }
 export const errText = (x) => { const k = `e_${x?.code || 'generic'}`; return S[k] ? t(k, x.extra) : t('e_generic'); };
 export const oops = (x) => { if (!x?.code) console.error(x); toast(errText(x)); };
+export function closeSheets() { document.querySelectorAll('.sheet').forEach((x) => x.shut?.()); }
 export function sheet(title, ...body) {
   const last = document.activeElement, close = () => { box.remove(); document.removeEventListener('keydown', esc); last?.focus?.(); }, esc = (e) => e.key === 'Escape' && close();
-  const box = h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === box && close() }, h('div', h('div.row', h('h2', title), h('button.ib', { type: 'button', 'aria-label': t('close'), onclick: close }, icon('x'))), ...body));
-  document.addEventListener('keydown', esc); document.body.append(box); box.querySelector('input,select,button.btn')?.focus({ preventScroll: true }); return { close, box };
+  const box = h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === box && !box.keep && close() }, h('div', h('div.row', h('h2', title), h('button.ib', { type: 'button', 'aria-label': t('close'), onclick: close }, icon('x'))), ...body));
+  box.shut = close; document.addEventListener('keydown', esc); document.body.append(box); box.querySelector('input,select,button.btn')?.focus({ preventScroll: true }); return { close, box };
 }
 export const ask = (text, yes = t('yes'), cls = 'p') => new Promise((res) => { let r = false; const s = sheet(text, h('div.two', btn(t('cancel'), () => s.close()), btn(yes, () => { r = true; s.close(); }, cls))); new MutationObserver((_, o) => { if (!s.box.isConnected) { o.disconnect(); res(r); } }).observe(document.body, { childList: true }); });
 

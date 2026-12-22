@@ -1,7 +1,8 @@
 // Location updates, device status, safe zones, SOS, check-ins, reminders and journeys.
 import { id, str, num, int, one, bad, deny, missing, hhmm, daysOf, uuid, limit, audit, flag, setting, J, Fail, MIN, HOUR, DAY, metres, nextAt, clock } from './lib.js';
 import { isGuard, membersOf, subject, manages, mayPropose, canSee, shareOn, viewersOf, defaultRecipients, onlyMembers, limitsOf } from './access.js';
-import { notify } from './notify.js';
+import { notify, pushHost } from './notify.js';
+import { smsSos, smsSafe, smsState } from './outbound.js';
 import { openSession } from './family.js';
 
 const famOf = async (c, fid) => c.db.one('SELECT * FROM families WHERE id=?', fid);
@@ -39,6 +40,7 @@ async function deviceUpdate(c, b) {
   if (b.push_token) await c.db.run('UPDATE devices SET push_token=NULL WHERE push_token=? AND id<>?', b.push_token, did);
   await c.db.run(`INSERT INTO devices (id,user_id,platform,model,app_version,push_token,battery,loc_perm,loc_service,notif_perm,network,last_seen,last_sync,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?12)
     ON CONFLICT(id) DO UPDATE SET user_id=?2,platform=?3,model=?4,app_version=?5,push_token=?6,battery=?7,loc_perm=?8,loc_service=?9,notif_perm=?10,network=?11,last_seen=?12,last_sync=?12`, did, c.user.id, ...f, c.now);
+  if (b.web_push !== undefined) await c.db.run('UPDATE devices SET web_push=? WHERE id=?', b.web_push === null ? null : pushHost(b.web_push) || bad('web_push_invalid'), did);
   await c.db.run('UPDATE shares SET offline_alerted=0 WHERE user_id=? AND offline_alerted=1', c.user.id);
   const low = await setting(c, 'low_battery'), bat = f[4], isLow = bat !== null && bat <= low, off = f[5] === 'denied' || f[6] === 0, wasLow = !!same.low_alerted, wasOff = !!same.loc_alerted;
   if (isLow !== wasLow || off !== wasOff) {
@@ -71,7 +73,7 @@ export async function alertSos(c, s, fam, name, level) {
 }
 const sosView = async (c, s) => {
   const rs = await c.db.all('SELECT r.*, u.name FROM sos_recipients r JOIN users u ON u.id=r.user_id WHERE r.sos_id=? ORDER BY r.level,u.name', s.id);
-  return { id: s.id, user_id: s.user_id, status: s.status, message: s.message, pressed_at: s.pressed_at, created_at: s.created_at, closed_at: s.closed_at, close_note: s.close_note, location: s.lat === null ? null : { lat: s.lat, lng: s.lng, acc: s.acc, ts: s.loc_ts },
+  return { id: s.id, user_id: s.user_id, status: s.status, message: s.message, pressed_at: s.pressed_at, created_at: s.created_at, closed_at: s.closed_at, close_note: s.close_note, location: s.lat === null ? null : { lat: s.lat, lng: s.lng, acc: s.acc, ts: s.loc_ts }, sms: await smsState(c, s.id),
     recipients: rs.map((q) => ({ user_id: q.user_id, name: q.name, level: q.level, status: q.ack_at ? 'acknowledged' : q.delivered_at ? 'delivered' : 'queued', at: q.ack_at || q.delivered_at || q.queued_at, note: q.ack_note })) };
 };
 async function sosFor(c) { // the person, or someone who received the alert
@@ -92,7 +94,7 @@ export default (r) => {
     const put = []; let stored = 0;
     for (const x of g) for (const p of pts) if (p.ts >= x.from) { stored++; put.push(c.db.p('INSERT INTO locations (family_id,user_id,ctx,ctx_id,lat,lng,acc,battery,ts,received_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING', x.family_id, c.user.id, x.ctx, x.ctx_id, p.lat, p.lng, p.acc, p.battery, p.ts, c.now)); }
     const last = pts.at(-1); if (last) for (const x of g) if (x.ctx === 'sos') put.push(c.db.p('UPDATE sos SET lat=?,lng=?,acc=?,loc_ts=? WHERE id=? AND COALESCE(loc_ts,0)<?', last.lat, last.lng, last.acc, last.ts, x.ctx_id, last.ts));
-    await c.db.batch(put);
+    await c.db.batch(put); if (last) for (const x of g) if (x.ctx === 'sos') c.later(smsSos(c, await c.db.one('SELECT * FROM sos WHERE id=?', x.ctx_id)));
     for (const x of g) if (x.ctx === 'share') { const all = await membersOf(c, x.family_id), me = all.find((m) => m.user_id === c.user.id); if (me) await zoneCheck(c, await famOf(c, x.family_id), all, me, x.row, pts.filter((p) => p.ts >= x.from)); }
     return { stored, ...(await status(c, g)) };
   });
@@ -118,14 +120,15 @@ export default (r) => {
 
   // ---- SOS: never limited by plan or feature flags ----
   r('POST', '/families/:fid/sos', 'member', async (c) => {
-    const b = c.body, i = uuid(b.id, 'id'), prev = await c.db.one('SELECT * FROM sos WHERE id=?', i); if (prev) return prev.user_id === c.user.id ? { sos: await sosView(c, prev), repeated: true } : bad('id_invalid');
+    const b = c.body, i = uuid(b.id, 'id'), prev = await c.db.one('SELECT * FROM sos WHERE id=?', i); if (prev && prev.user_id === c.user.id && prev.status === 'active' && b.lat != null) { const at = { lat: num(b.lat, -90, 90, 'lat'), lng: num(b.lng, -180, 180, 'lng') }; await c.db.run('UPDATE sos SET lat=?,lng=?,acc=?,loc_ts=? WHERE id=?', at.lat, at.lng, num(b.acc ?? 100, 0, 1e5, 'acc'), c.now, i); c.later(smsSos(c, { ...prev, ...at })); return { sos: await sosView(c, await c.db.one('SELECT * FROM sos WHERE id=?', i)), repeated: true }; }
+    if (prev) return prev.user_id === c.user.id ? { sos: await sosView(c, prev), repeated: true } : bad('id_invalid');
     const lat = b.lat == null ? null : num(b.lat, -90, 90, 'lat'), lng = b.lat == null ? null : num(b.lng, -180, 180, 'lng'), acc = b.lat == null ? null : num(b.acc ?? 100, 0, 1e5, 'acc'), lts = b.lat == null ? null : Math.min(c.now, b.loc_ts == null ? c.now : int(b.loc_ts, 0, 1e14, 'loc_ts') + c.skew);
     const open = await c.db.one("SELECT * FROM sos WHERE user_id=? AND family_id=? AND status='active'", c.user.id, c.family.id);
-    if (open) { if (lat !== null) await c.db.run('UPDATE sos SET lat=?,lng=?,acc=?,loc_ts=? WHERE id=?', lat, lng, acc, lts, open.id); return { sos: await sosView(c, { ...open, ...(lat !== null && { lat, lng, acc, loc_ts: lts }) }), repeated: true }; }
+    if (open) { if (lat !== null) await c.db.run('UPDATE sos SET lat=?,lng=?,acc=?,loc_ts=? WHERE id=?', lat, lng, acc, lts, open.id); if (lat !== null) c.later(smsSos(c, { ...open, lat, lng })); return { sos: await sosView(c, { ...open, ...(lat !== null && { lat, lng, acc, loc_ts: lts }) }), repeated: true }; }
     await limit(c, `sos:${c.user.id}`, 10, HOUR); // stops a flood of fake alerts; the app still offers a direct call and SMS
     const pressed = Math.min(c.now, Math.max((b.pressed_at == null ? c.now : int(b.pressed_at, 0, 1e14, 'pressed_at') + c.skew), c.now - DAY)), esc = await setting(c, 'sos_escalation_min');
     await c.db.run("INSERT INTO sos (id,family_id,user_id,message,status,lat,lng,acc,loc_ts,pressed_at,created_at,next_escalation_at) VALUES (?,?,?,?,'active',?,?,?,?,?,?,?)", i, c.family.id, c.user.id, str(b.message, 200, 'message', { optional: true }) || c.user.sos_message, lat, lng, acc, lts, pressed, c.now, c.now + esc * MIN);
-    const s = await c.db.one('SELECT * FROM sos WHERE id=?', i); await alertSos(c, s, c.family, c.user.name, 1); await audit(c, 'sos.started', c.family.id, i); return { sos: await sosView(c, s) };
+    const s = await c.db.one('SELECT * FROM sos WHERE id=?', i); await alertSos(c, s, c.family, c.user.name, 1); c.later(smsSos(c, s)); await audit(c, 'sos.started', c.family.id, i); return { sos: await sosView(c, s) };
   });
   r('GET', '/families/:fid/sos', 'member', async (c) => ({ history: (await c.db.all(`SELECT s.id,s.user_id,u.name,s.status,s.pressed_at,s.closed_at,s.close_note,(SELECT COUNT(*) FROM sos_recipients r WHERE r.sos_id=s.id AND r.ack_at IS NOT NULL) acks FROM sos s JOIN users u ON u.id=s.user_id
     WHERE s.family_id=?1 AND (s.user_id=?2 OR EXISTS(SELECT 1 FROM sos_recipients r WHERE r.sos_id=s.id AND r.user_id=?2)) ORDER BY s.pressed_at DESC LIMIT 50`, c.family.id, c.user.id)) }));
@@ -139,7 +142,7 @@ export default (r) => {
     const s = await sosFor(c), self = s.user_id === c.user.id; if (c.body.confirm !== true) bad('confirm_required'); if (s.status !== 'active') return { ok: true, status: s.status };
     const to = self ? one(c.body.as ?? 'cancelled', ['cancelled', 'resolved'], 'as') : 'resolved', note = str(c.body.note, 120, 'note', { optional: true });
     await c.db.run("UPDATE sos SET status=?,closed_at=?,closed_by=?,close_note=?,next_escalation_at=NULL WHERE id=? AND status='active'", to, c.now, c.user.id, note, s.id);
-    const who = [s.user_id, ...(await c.db.all('SELECT user_id FROM sos_recipients WHERE sos_id=?', s.id)).map((x) => x.user_id)].filter((u) => u !== c.user.id);
+    c.later(smsSafe(c, s)); const who = [s.user_id, ...(await c.db.all('SELECT user_id FROM sos_recipients WHERE sos_id=?', s.id)).map((x) => x.user_id)].filter((u) => u !== c.user.id);
     await notify(c, who, { family: c.family, cat: 'sos', key: to === 'cancelled' ? 'sos_cancelled' : 'sos_resolved', params: { name: s.name, by: c.user.name, note: note || '' }, ref: s.id, dedupe: `close:${s.id}` }); await audit(c, `sos.${to}`, c.family.id, s.id); return { ok: true, status: to };
   });
 

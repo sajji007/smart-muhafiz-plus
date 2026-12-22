@@ -3,6 +3,7 @@ import { J, MIN, HOUR, DAY, nextAt, setting } from './lib.js';
 import { membersOf, viewersOf, defaultRecipients, limitsOf } from './access.js';
 import { notify, push } from './notify.js';
 import { alertSos } from './safety.js';
+import { smsSos, purge } from './outbound.js';
 
 export async function minute(c) {
   const errors = [], step = async (name, fn) => { try { await fn(); } catch (e) { errors.push(name); console.error(JSON.stringify({ job: name, error: String(e?.message || e) })); } };
@@ -14,6 +15,7 @@ export async function minute(c) {
       let level = s.level, n = 0; while (level < 3 && !n) n = await alertSos(c, s, await fam(s.family_id), s.name, ++level);
       await c.db.run('UPDATE sos SET level=?,next_escalation_at=? WHERE id=? AND next_escalation_at IS NOT NULL', level, level < 3 ? c.now + wait : null, s.id);
     }
+    for (const s of await c.db.all("SELECT * FROM sos WHERE status='active' AND created_at BETWEEN ? AND ?", c.now - 10 * MIN, c.now - 40e3)) await smsSos(c, s, true);
     const retry = await c.db.all("SELECT id FROM notifications WHERE urgent=1 AND delivered_at IS NULL AND push_status IN ('queued','failed','sent') AND push_tries<4 AND created_at BETWEEN ? AND ?", c.now - 30 * MIN, c.now - MIN);
     if (retry.length) await push(c, retry.map((x) => x.id));
   });
@@ -62,7 +64,7 @@ export async function cleanup(c) {
     await c.db.run(`DELETE FROM locations WHERE family_id=?1 AND ctx<>'sos' AND ts<?2 AND id NOT IN (SELECT MAX(id) FROM locations WHERE family_id=?1 AND ctx='share' AND ts>?3 GROUP BY user_id)`, f.id, c.now - days * DAY, c.now - 2 * DAY);
   }
   const old = c.now - (await setting(c, 'sos_retention_days')) * DAY;
-  await c.db.batch([
+  await c.db.batch([purge(c),
     c.db.p("DELETE FROM locations WHERE ctx='sos' AND ts<?", old), c.db.p("UPDATE sos SET lat=NULL,lng=NULL,acc=NULL,loc_ts=NULL WHERE status<>'active' AND pressed_at<? AND lat IS NOT NULL", old),
     c.db.p("DELETE FROM locations WHERE ctx='journey' AND ctx_id IN (SELECT id FROM journeys WHERE status<>'active' AND ended_at<?)", c.now - DAY),
     c.db.p('DELETE FROM sessions WHERE expires_at<?', c.now), c.db.p('DELETE FROM rate WHERE reset_at<?', c.now), c.db.p('DELETE FROM invites WHERE expires_at<?', c.now - 30 * DAY),

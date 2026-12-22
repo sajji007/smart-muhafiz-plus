@@ -1,9 +1,11 @@
 # Testing report (22 December 2026)
 Only invented people and simulated places were used.
 
-**Server: 32 of 32 pass** (`npm test`). They run the real code on Cloudflare's local engine with a real D1 database. Tests 01 to 30 follow the 30 points of the master prompt; 24b covers phones with a wrong clock and 31 Firebase. Several rules were broken on purpose to see whether tests notice. One gap was found that way (a removed member coming back) and a test was added.
+**Server: 36 of 36 pass** (`npm test`). They run the real code on Cloudflare's local engine with a real D1 database. Tests 01 to 30 follow the 30 points of the master prompt; 24b covers phones with a wrong clock, 31 Firebase, 32 two-step sign-in, 33 browser push, 34 SMS and email, 35 password strength. Outside services were stand-ins. Several rules were broken on purpose to see whether tests notice. One gap was found that way (a removed member coming back) and a test was added.
 
 **Browser: pass** (`scripts/e2e.py`). Five people and an admin: accounts, invitation, approval, child, sharing, map, zone, reminder, journey, SOS with countdown, "not confirmed" then "has seen it", false alarm, offline check-in, offline SOS that says NOT SENT and goes out when internet returns, Urdu right-to-left, dark theme, 320 px screens, all admin pages.
+
+**Second browser run: pass** (`scripts/e2e_extra.py`, on a fresh local database after the first): a wake-up push shows the SOS and changes it to "Reached the phone", back button, recovery code window, two-step sign-in, public pages.
 
 **Android pages: pass** (`scripts/native_e2e.py`) with a stand-in for the phone. The Java code was type-checked against the Android 16 API.
 
@@ -11,7 +13,7 @@ Only invented people and simulated places were used.
 
 ## Not tested
 - The Android app on a real phone: background location, alarm sound, restart, battery saving.
-- Real Firebase, the live Cloudflare site, real map pictures (blocked in the workspace), many users at once.
+- Real Firebase, real browser push companies, real SMS or email services, the live Cloudflare site, real map pictures (blocked in the workspace), many users at once.
 
 ## Phone trial before anyone relies on it
 1. Two phones, one family. SOS with the other phone locked: time until it rings. Do it 10 times.

@@ -28,9 +28,10 @@ jobs:
           sed -i "s/REPLACE_WITH_DATABASE_ID/$id/" wrangler.toml; npx wrangler d1 migrations apply smart-muhafiz --remote
       - name: Server
         working-directory: backend
-        env: { DOMAIN: '${{ inputs.domain }}', PEPPER: '${{ secrets.PEPPER }}', ADMIN_SETUP_KEY: '${{ secrets.ADMIN_SETUP_KEY }}', FCM: '${{ secrets.FCM_SERVICE_ACCOUNT }}' }
+        env: { DOMAIN: '${{ inputs.domain }}', PEPPER: '${{ secrets.PEPPER }}', ADMIN_SETUP_KEY: '${{ secrets.ADMIN_SETUP_KEY }}', FCM: "${{ secrets.FCM_SERVICE_ACCOUNT }}", VAPID_PRIVATE_JWK: "${{ secrets.VAPID_PRIVATE_JWK }}", SMS_GATEWAY_URL: "${{ secrets.SMS_GATEWAY_URL }}", SMS_GATEWAY_TOKEN: "${{ secrets.SMS_GATEWAY_TOKEN }}", EMAIL_API_KEY: "${{ secrets.EMAIL_API_KEY }}", EMAIL_FROM: "${{ secrets.EMAIL_FROM }}" }
         run: |
           if [ -n "$DOMAIN" ]; then echo "$DOMAIN" | grep -Eq '^[a-z0-9.-]+$' || exit 1; sed -i "s/^workers_dev = true/workers_dev = true\nroutes = [{ pattern = \"$DOMAIN\", custom_domain = true }]/" wrangler.toml; fi
           npx wrangler deploy
           for n in PEPPER ADMIN_SETUP_KEY; do npx wrangler secret list | grep -q "\"$n\"" && continue; v="${!n}"; [ ${#v} -ge 32 ] || { echo "::error::Add the repository secret $n (32+ characters)"; exit 1; }; printf %s "$v" | npx wrangler secret put $n; done
           [ -z "$FCM" ] || printf %s "$FCM" | npx wrangler secret put FCM_SERVICE_ACCOUNT
+          for n in VAPID_PRIVATE_JWK SMS_GATEWAY_URL SMS_GATEWAY_TOKEN EMAIL_API_KEY EMAIL_FROM; do [ -z "${!n}" ] || printf %s "${!n}" | npx wrangler secret put $n; done

@@ -1,10 +1,11 @@
 // Accounts, families, members, invitations, sharing consent and the family dashboard.
 import { id, token, sha, code, hashPassword, checkPassword, str, num, int, one, bad, deny, missing, image, phone, loginName, password, limit, audit, flag, setting, J, Fail, DAY, MIN, HOUR, uuid } from './lib.js';
 import { isGuard, membersOf, memberOf, subject, manages, canSee, shareOn, listed, limitsOf, onlyMembers, wardOrSelf } from './access.js';
-import { notify, templates, render, delivered, CATS, channels } from './notify.js';
+import { smsState } from './outbound.js';
+import { notify, templates, render, delivered, CATS, channels, vapid } from './notify.js';
 
 const CONSENT = '2026-12';
-const me = (u) => ({ id: u.id, name: u.name, login: u.login, phone: u.phone, kind: u.kind, age_band: u.age_band, avatar: u.avatar, lang: u.lang, large_text: !!u.large_text, sos_message: u.sos_message });
+const me = (u) => ({ id: u.id, name: u.name, login: u.login, phone: u.phone, kind: u.kind, age_band: u.age_band, avatar: u.avatar, lang: u.lang, large_text: !!u.large_text, email: u.email, sos_message: u.sos_message });
 export async function openSession(c, kind, subj, scope = 'full', parent = null, device = null) {
   const t = token(), days = kind === 'staff' ? 0.5 : scope === 'device' ? 180 : 90;
   await c.db.run('INSERT INTO sessions (token_hash,kind,subject_id,scope,parent_hash,device_id,created_at,last_used,expires_at) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -28,12 +29,12 @@ async function closeMembership(c, fid, uid, by) {
 export async function eraseUser(c, uid) {
   for (const m of await c.db.all("SELECT family_id FROM members WHERE user_id=? AND status<>'removed'", uid)) await closeMembership(c, m.family_id, uid, 'account deletion');
   const gone = (t) => c.db.p(`DELETE FROM ${t} WHERE user_id=?`, uid);
-  await c.db.batch([gone('locations'), gone('shares'), gone('contacts'), gone('notifications'), gone('devices'), gone('checkins'), gone('zone_rules'), gone('dues'), gone('schedules'), gone('journeys'),
+  await c.db.batch([gone('locations'), gone('shares'), gone('contacts'), gone('notifications'), gone('devices'), gone('checkins'), gone('zone_rules'), gone('dues'), gone('schedules'), gone('journeys'), gone('outbound'),
     c.db.p('DELETE FROM contacts WHERE linked_user_id=?', uid),
     c.db.p("DELETE FROM sessions WHERE kind='user' AND subject_id=?", uid),
     c.db.p('DELETE FROM ticket_msgs WHERE ticket_id IN (SELECT id FROM tickets WHERE user_id=?)', uid), gone('tickets'),
     c.db.p("UPDATE sos SET lat=NULL,lng=NULL,acc=NULL,loc_ts=NULL,message=NULL,close_note=NULL,status=CASE status WHEN 'active' THEN 'cancelled' ELSE status END,next_escalation_at=NULL WHERE user_id=?", uid),
-    c.db.p("UPDATE users SET login='deleted:'||id, phone=NULL, name='Deleted account', avatar=NULL, sos_message=NULL, pass_hash='', recovery_hash=NULL, status='deleted', deleted_at=? WHERE id=?", c.now, uid)]);
+    c.db.p("UPDATE users SET login='deleted:'||id, phone=NULL, name='Deleted account', avatar=NULL, email=NULL, sos_message=NULL, pass_hash='', recovery_hash=NULL, status='deleted', deleted_at=? WHERE id=?", c.now, uid)]);
   await audit(c, 'account.deleted', null, uid);
 }
 async function roomFor(c, fid) {
@@ -44,7 +45,7 @@ async function roomFor(c, fid) {
 export default (r) => {
   r('GET', '/config', 'public', async (c) => ({
     now: c.now, notice: await setting(c, 'notice'), maintenance: await flag(c, 'maintenance') && !!c.flags.maintenance, flags: c.flags, map_tiles: await setting(c, 'map_tiles'),
-    support_phone: await setting(c, 'support_phone'), firebase: await setting(c, 'firebase'), channels: await channels(c), interval_s: await setting(c, 'location_interval_s'),
+    support_phone: await setting(c, 'support_phone'), firebase: await setting(c, 'firebase'), channels: await channels(c), vapid: vapid(c.env)?.pub || null, interval_s: await setting(c, 'location_interval_s'),
     app: await c.db.one("SELECT version,code,min_code,url,notes FROM app_versions WHERE platform='android' AND status='active' ORDER BY code DESC LIMIT 1") }));
 
   // ---- accounts ----
@@ -65,7 +66,7 @@ export default (r) => {
     const u = await c.db.one('SELECT * FROM users WHERE login=?', l), ok = await checkPassword(c.env, String(c.body.password || ''), u?.pass_hash);
     if (!u || !ok) throw new Fail(401, 'wrong_login');
     if (u.status !== 'active') deny('account_disabled');
-    await c.db.run('DELETE FROM rate WHERE key=?', `login:${l}`); c.user = u; await audit(c, 'login');
+    await c.db.run('DELETE FROM rate WHERE key=?', `login:${l}`); if (!u.pass_hash.startsWith(`${Number(c.env.PASSWORD_HASH_ITERATIONS) || 100000}$`)) await c.db.run('UPDATE users SET pass_hash=? WHERE id=?', await hashPassword(c.env, c.body.password), u.id); // follows a changed strength setting c.user = u; await audit(c, 'login');
     return signedIn(c, u);
   });
   r('POST', '/auth/recover', 'public', async (c) => {
@@ -78,15 +79,15 @@ export default (r) => {
     return signedIn(c, u, { recovery_code: await recovery(c, u.id) });
   });
   r('POST', '/auth/logout', 'user', async (c) => {
-    if (c.session.device_id || c.body.device_id) await c.db.run('DELETE FROM devices WHERE id=? AND user_id=?', c.session.device_id || c.body.device_id, c.user.id);
+    if (c.session.device_id || c.body.device_id) await c.db.run('DELETE FROM devices WHERE id=? AND user_id=?', c.session.device_id || String(c.body.device_id), c.user.id); // no more alerts to a signed-out phone
     await c.db.run('DELETE FROM sessions WHERE token_hash=?1 OR parent_hash=?1', c.session.token_hash); return { ok: true, clear: true };
   });
   r('GET', '/me', 'user', async (c) => ({ user: me(c.user), unread: (await c.db.one('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL', c.user.id)).n,
     families: await c.db.all(`SELECT f.id,f.name,f.image,m.role,m.status FROM members m JOIN families f ON f.id=m.family_id WHERE m.user_id=? AND m.status IN ('active','pending') AND f.status='active' ORDER BY m.joined_at`, c.user.id) }));
   r('PUT', '/me', 'user', async (c) => {
     const b = c.body, u = c.user;
-    await c.db.run('UPDATE users SET name=?,avatar=?,lang=?,large_text=?,sos_message=? WHERE id=?', u.kind === 'child' || b.name === undefined ? u.name : str(b.name, 60, 'name'),
-      b.avatar === undefined ? u.avatar : image(b.avatar), b.lang ? one(b.lang, ['ur', 'en'], 'lang') : u.lang, b.large_text === undefined ? u.large_text : b.large_text ? 1 : 0,
+    await c.db.run('UPDATE users SET name=?,avatar=?,lang=?,large_text=?,email=?,sos_message=? WHERE id=?', u.kind === 'child' || b.name === undefined ? u.name : str(b.name, 60, 'name'),
+      b.avatar === undefined ? u.avatar : image(b.avatar), b.lang ? one(b.lang, ['ur', 'en'], 'lang') : u.lang, b.large_text === undefined ? u.large_text : b.large_text ? 1 : 0, b.email === undefined || u.kind === 'child' ? u.email : !b.email ? null : /^[^\s@<>",;]+@[^\s@<>",;]+\.[a-z]{2,}$/i.test(b.email) && b.email.length <= 120 ? b.email.toLowerCase() : bad('email_invalid'),
       b.sos_message === undefined ? u.sos_message : str(b.sos_message, 200, 'message', { optional: true }), u.id);
     return { user: me(await c.db.one('SELECT * FROM users WHERE id=?', u.id)) };
   });
@@ -253,10 +254,11 @@ export default (r) => {
     const recips = sos.length ? await c.db.all(`SELECT r.*, u.name FROM sos_recipients r JOIN users u ON u.id=r.user_id WHERE r.sos_id IN (SELECT value FROM json_each(?))`, JSON.stringify(sos.map((x) => x.id))) : [];
     const nm = (x) => all.find((m) => m.user_id === x)?.name || '';
     const seen = new Set(members.map((m) => m.id));
+    const mySos = sos.find((x) => x.user_id === uid), mySms = mySos ? await smsState(c, mySos.id) : [];
     const emergencies = sos.filter((x) => seen.has(x.user_id)).map((x) => {
       const rs = recips.filter((q) => q.sos_id === x.id), full = x.user_id === uid || rs.some((q) => q.user_id === uid);
       return { id: x.id, user_id: x.user_id, name: nm(x.user_id), pressed_at: x.pressed_at, status: x.status, full, message: full ? x.message : null, location: full && x.lat !== null ? { lat: x.lat, lng: x.lng, acc: x.acc, ts: x.loc_ts } : null,
-        my_ack: !!rs.find((q) => q.user_id === uid)?.ack_at, recipients: full ? rs.map((q) => ({ name: q.name, level: q.level, status: q.ack_at ? 'acknowledged' : q.delivered_at ? 'delivered' : 'queued', at: q.ack_at || q.delivered_at || q.queued_at, note: q.ack_note })) : [] };
+        sms: x.user_id === uid ? mySms : undefined, my_ack: !!rs.find((q) => q.user_id === uid)?.ack_at, recipients: full ? rs.map((q) => ({ name: q.name, level: q.level, status: q.ack_at ? 'acknowledged' : q.delivered_at ? 'delivered' : 'queued', at: q.ack_at || q.delivered_at || q.queued_at, note: q.ack_note })) : [] };
     });
     const journeys = [];
     for (const j of jour) { const cs = J(j.contacts, []); if (j.user_id !== uid && !cs.includes(uid)) continue;

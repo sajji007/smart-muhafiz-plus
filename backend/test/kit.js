@@ -8,10 +8,10 @@ export const HOME = { lat: 29.5735, lng: 72.2373 }, SCHOOL = { lat: 29.5835, lng
 const T0 = Math.floor(Date.now() / DAY) * DAY + 4 * HOUR; // 9:00 AM in Pakistan
 const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
 export async function start({ fcm = false, bindings = {} } = {}) {
-  const out = await build({ entryPoints: [new URL('./worker.js', import.meta.url).pathname], bundle: true, format: 'esm', write: false }), pushed = [], kit = { now: T0, pushed, fcmStatus: 200 };
+  const out = await build({ entryPoints: [new URL('./worker.js', import.meta.url).pathname], bundle: true, format: 'esm', write: false }), pushed = [], kit = { now: T0, pushed, fcmStatus: 200, sendStatus: 200, sent: [], woken: [] };
   const mf = new Miniflare({ modules: true, script: out.outputFiles[0].text, compatibilityDate: '2026-07-01', d1Databases: { DB: 'test' },
     bindings: { PEPPER: 'test-pepper-0123456789', PASSWORD_HASH_ITERATIONS: '1000', ADMIN_SETUP_KEY: 'test-setup-key-0123456789', ...(fcm && { FCM_SERVICE_ACCOUNT: JSON.stringify({ project_id: 'demo', client_email: 'a@demo', private_key: pem }) }), ...bindings },
-    outboundService: async (req) => { if (req.url.includes('oauth2')) return MfResponse.json({ access_token: 'tok', expires_in: 3600 }); pushed.push(await req.json()); return new MfResponse('{}', { status: kit.fcmStatus }); } });
+    outboundService: async (req) => { if (req.url.includes('oauth2')) return MfResponse.json({ access_token: 'tok', expires_in: 3600 }); if (/sms\.test|mail\.test/.test(req.url)) { kit.sent.push({ url: req.url, ...(await req.json()) }); return new MfResponse('{}', { status: kit.sendStatus }); } if (!req.url.includes('messages:send')) { kit.woken.push({ url: req.url, auth: req.headers.get('authorization'), urgency: req.headers.get('urgency') }); return new MfResponse('', { status: kit.fcmStatus === 200 ? 201 : 410 }); } pushed.push(await req.json()); return new MfResponse('{}', { status: kit.fcmStatus }); } });
   const db = await mf.getD1Database('DB'), dir = new URL('../migrations/', import.meta.url);
   for (const f of readdirSync(dir).sort()) { let buf = ''; for (const line of readFileSync(new URL(f, dir), 'utf8').split('\n')) { if (line.startsWith('--')) continue; buf += line + '\n'; if (/;\s*$/.test(line)) { await db.prepare(buf.trim().replace(/;$/, buf.includes('BEGIN') ? ';' : '')).run(); buf = ''; } } }
   const call = async (method, path, { token, body, headers = {}, status = 200, raw } = {}) => {

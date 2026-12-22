@@ -1,5 +1,5 @@
 # Final implementation report, version 1.0.0
-**Built:** server with 30 tables, family app (Android and website, Urdu and English), Super Admin panel, Android background part, encrypted backup, build and deployment workflows.
+**Built:** server with 31 tables, family app (Android and website, Urdu and English), Super Admin panel, Android background part, two-step admin sign-in, browser push, optional SMS and email, encrypted daily backup, public privacy and deletion pages, Play Store texts, build and deployment workflows.
 
 **Choices:** Cloudflare Worker + D1, because the owner already uses Cloudflare and it can start free. One set of pages for Android, website and later iOS. Android location comes from the system itself, without Google's paid maps.
 

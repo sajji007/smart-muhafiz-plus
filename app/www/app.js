@@ -1,5 +1,5 @@
 // Start, sign-in, page switching, refreshing and location sending.
-import { h, icon, btn, field, inp, check, toast, sheet, oops, api, auth, store, net, outbox, native, deviceId, phoneInfo, position, ago, clock, uuid } from './core.js';
+import { closeSheets, h, icon, btn, field, inp, check, toast, sheet, oops, api, auth, store, net, outbox, native, deviceId, phoneInfo, position, ago, clock, uuid } from './core.js';
 import { t, lang, S } from './i18n.js';
 import * as P from './screens.js';
 import { sosPage, resumeSos, pendingSos, counting } from './sos.js';
@@ -9,7 +9,7 @@ const app = window.__app = {
   look() { lang.now = this.me?.lang || this.prefs.lang || 'ur'; const d = document.documentElement; d.lang = lang.now; d.dir = lang.now === 'ur' ? 'rtl' : 'ltr'; d.classList.toggle('large', !!(this.me?.large_text || this.isSimple())); const th = this.prefs.theme || 'auto'; d.dataset.theme = th === 'auto' ? (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') : th; document.title = t('app'); },
   isSimple() { return this.prefs.simple ?? this.ov?.my_role === 'elder'; }, savePrefs() { store.set('prefs', this.prefs); this.look(); this.draw(true); },
   async start() {
-    this.look(); window.addEventListener('sm:out', () => this.me && this.out()); window.addEventListener('hashchange', () => { scrollTo(0, 0); this.draw(true); }); matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => this.look());
+    this.look(); window.addEventListener('sm:out', () => this.me && this.out()); window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.install = e; }); window.addEventListener('hashchange', () => { closeSheets(); scrollTo(0, 0); this.draw(true); }); matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => this.look());
     if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); await auth.load();
     try { this.cfg = await api('GET', '/config'); store.set('cfg', this.cfg); clock.skew = this.cfg.now - Date.now(); } catch { /* use saved */ } await this.reload();
     setInterval(() => document.visibilityState === 'visible' && this.me && this.refresh().catch(() => {}), 20000); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.me && this.refresh().catch(() => {})); window.addEventListener('online', () => this.me && this.refresh().catch(() => {}));
@@ -21,7 +21,7 @@ const app = window.__app = {
   },
   async refresh() {
     try { await outbox.flush(); if (!this.fid) { const r = await api('GET', '/me'); store.set('me', r); this.fams = r.families; if (r.families.some((f) => f.status === 'active')) return this.reload(); this.draw(); return; }
-      const [ov, cs] = await Promise.all([api('GET', `/families/${this.fid}/overview`), api('GET', '/contacts')]); this.contacts = cs.contacts; store.set('contacts', cs.contacts); clock.skew = ov.now - Date.now(); net.last = Date.now(); store.set('last', net.last); const more = ov.unread && ov.unread !== this.seen; this.ov = ov; store.set(`ov.${this.fid}`, ov); if (more) this.news(); this.seen = ov.unread; if (this.locOn !== undefined && this.locOn !== this.wantsLocation()) this.startLocation(); }
+      const [ov, cs] = await Promise.all([api('GET', `/families/${this.fid}/overview`), api('GET', '/contacts')]); this.contacts = cs.contacts; store.set('contacts', cs.contacts); clock.skew = ov.now - Date.now(); net.last = Date.now(); store.set('last', net.last); const more = ov.unread && ov.unread !== this.seen; this.ov = ov; store.set(`ov.${this.fid}`, ov); if (more || ov.unread > 0 && this.seen === undefined) this.news(); this.seen = ov.unread; if (this.locOn !== undefined && this.locOn !== this.wantsLocation()) this.startLocation(); }
     catch (e) { if (e.code === 'not_found') { store.set('fid', null); store.set(`ov.${this.fid}`, null); this.ov = null; this.fid = null; return this.reload(); } this.draw(); throw e; }
     this.draw();
   },
@@ -30,6 +30,7 @@ const app = window.__app = {
     const fresh = l.filter((a) => !told.has(a.id)); store.set('told', l.map((a) => a.id)); if (!native && fresh.length && window.Notification?.permission === 'granted') { const reg = await navigator.serviceWorker?.getRegistration(); for (const a of fresh.slice(0, 3)) reg?.showNotification(a.title, { body: a.body, tag: a.id, icon: 'icon-192.png', requireInteraction: a.urgent }); } if (fresh[0] && document.visibilityState === 'visible') toast(fresh[0].title);
   },
   async device() { try { const i = await phoneInfo(); await api('POST', '/device', { id: deviceId(), app_version: '1.0.0', platform: i.platform, model: i.model, battery: i.battery, loc_perm: i.loc_perm, loc_service: i.loc_service, notif_perm: i.notif_perm, network: i.network });
+    if (!native && this.cfg?.vapid && i.notif_perm && 'PushManager' in window) { const reg = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(this.cfg.vapid.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)), sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw })); await api('POST', '/device', { id: deviceId(), web_push: sub.endpoint }); }
     if (native) { const d = await api('POST', '/device/token', { id: deviceId() }); await native.configure({ base: window.SM_API, token: d.device_token, lang: lang.now, device: deviceId() }); if (this.cfg?.firebase) { const p = await native.pushToken(this.cfg.firebase); if (p.token) await api('POST', '/device', { id: deviceId(), push_token: p.token }); } } } catch (e) { if (e.code !== 'network') console.warn(e.message); } },
   /** Explains first, then asks the phone for permission. */
   async locationReady(settings) {
@@ -44,7 +45,7 @@ const app = window.__app = {
     clearTimeout(this.locT); const on = this.locOn = this.wantsLocation(); if (!this.me || !this.fid) return; if (native) return on ? native.start() : native.stop(); if (!on) return;
     let wait = 60; if (document.visibilityState === 'visible' && (await phoneInfo()).loc_perm === 'in_use') { const p = await position(); if (p) { this.lastFix = p; try { const r = await api('POST', '/location', { points: [p] }); wait = r.interval_s; if (r.stop) return; } catch { /* next round */ } } } clearTimeout(this.locT); this.locT = setTimeout(() => this.startLocation(), wait * 1000);
   },
-  async out() { this.me = this.ov = null; this.fid = null; clearTimeout(this.locT); if (native) await native.signOut().catch(() => {}); await auth.set(null); store.clear(); P.killMap(); location.hash = ''; this.signIn(); },
+  async out() { if (!native) navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {}); this.me = this.ov = null; this.fid = null; clearTimeout(this.locT); if (native) await native.signOut().catch(() => {}); await auth.set(null); store.clear(); P.killMap(); location.hash = ''; this.signIn(); },
 
   // ---- pages ----
   draw(force) {
@@ -66,7 +67,7 @@ const app = window.__app = {
   createFamily() { const n = inp({ maxlength: 60 }), s = sheet(t('create_family'), field(t('family_name'), n), btn(t('create_family'), async () => { const r = await api('POST', '/families', { name: n.value }); store.set('fid', r.id); s.close(); location.hash = ''; await this.reload(); }, 'p w')); },
   joinFamily() { const n = inp({ maxlength: 14, autocapitalize: 'characters', ltr: true }), s = sheet(t('join_family'), field(t('invite_code'), n), btn(t('next'), async () => { const r = await api('POST', '/join', { code: n.value }); s.close(); toast(t('waiting', { family: r.family })); location.hash = ''; await this.reload(); }, 'p w')); },
   switchFamily(l) { const s = sheet(t('family'), h('div', l.map((f) => h('button.item', { type: 'button', onclick: async () => { store.set('fid', f.id); s.close(); await this.reload(); } }, icon('house'), h('span.g', f.name), f.id === this.fid && icon('check'))))); },
-  showRecovery(code) { sheet(t('recovery_title'), h('p', t('recovery_text')), h('div.code', code), btn(t('copy'), async () => { await navigator.clipboard.writeText(code); toast(t('copied')); }, 'w', 'copy'), btn(t('recovery_saved'), (e) => e.target.closest('.sheet').remove(), 'p w')); },
+  showRecovery(code) { const s = sheet(t('recovery_title'), h('p', t('recovery_text')), h('div.code', code), btn(t('copy'), async () => { await navigator.clipboard.writeText(code); toast(t('copied')); }, 'w', 'copy'), btn(t('recovery_saved'), () => s.close(), 'p w')); s.box.keep = true; s.box.shut = null; },
   signIn(err, mode = 'in') {
     this.look(); const go = (m) => this.signIn(null, m), L = inp({ type: mode === 'up' ? 'tel' : 'text', autocomplete: 'username', autocapitalize: 'none', ltr: true }), pw = inp({ type: 'password', autocomplete: mode === 'in' ? 'current-password' : 'new-password' }), n = inp({ autocomplete: 'name', maxlength: 60 }), rc = inp({ ltr: true, autocapitalize: 'characters' }), a = check(t('adult_ok')), pr = check(t('privacy_ok'));
     const run = async () => { const b = { login: L.value, password: pw.value }; let r; if (mode === 'up') { if (!a.firstChild.checked || !pr.firstChild.checked) throw { code: 'consent_required' }; r = await api('POST', '/auth/register', { phone: L.value, name: n.value, password: pw.value, adult: true, accept_privacy: true, lang: lang.now }); } else r = await api('POST', mode === 'rec' ? '/auth/recover' : '/auth/login', { ...b, recovery_code: rc.value }); await this.reload(); if (r.recovery_code) this.showRecovery(r.recovery_code); };

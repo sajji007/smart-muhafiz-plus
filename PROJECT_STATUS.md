@@ -7,16 +7,18 @@ The owner confirmed that no earlier source code exists, so this is a new build.
 | 2-4 Database, accounts, families | Built and tested |
 | 5 Location sharing with consent | Built. Server and pages tested. Background service NOT yet tried on a real phone |
 | 6 Safe zones | Built and tested with simulated movement |
-| 7 SOS | Built and tested. Instant push needs Firebase |
+| 7 SOS | Built and tested. Instant push: browsers need only a secret, Android needs Firebase. SMS and email built, switched off |
 | 8-11 Check-in, child, elderly, journey | Built and tested |
 | 12 Alerts and device status | Built. Firebase sending tested against a stand-in, not the real service |
 | 13 Super Admin | Built and opened page by page in a browser |
 | 14 Plans | Built. Prices empty until the owner sets them. Payments checked by hand |
-| 15 Security and backup | Built. Restore tested on a local database |
-| 16 Testing | 32 server tests and 2 browser runs pass. See `docs/TESTING_REPORT.md` |
+| 15 Security and backup | Built. Two-step admin sign-in, daily backup workflow. Restore tested on a local database |
+| 16 Testing | 36 server tests and 3 browser runs pass. See `docs/TESTING_REPORT.md` |
 | 17 Android APK / AAB | Project and build workflow ready. NOT BUILT YET: Google's Android libraries cannot be reached from the workspace where this was written |
 
-## Waiting for the owner
+Play Store texts and pictures are in `store/`.
+
+## Waiting for the owner (he wants to do these last; steps in `docs/AAKHRI_QADAM.md`)
 1. A GitHub repository, to build the APK and AAB.
 2. A yes to put the server on Cloudflare, and the address to use.
 3. A Firebase project (free) for instant SOS alerts. Without it a closed app may get an alert 15 minutes late or later.

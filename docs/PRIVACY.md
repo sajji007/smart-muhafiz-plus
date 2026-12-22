@@ -1,7 +1,7 @@
 # Privacy documentation
-Draft for the privacy page and the Play Store form. Have a lawyer check it before public launch.
+The public pages are `/privacy` and `/delete-account`. This is the background for them and for the Play Store form. Have a lawyer check it before public launch.
 
-**Collected:** name, mobile number, password (hashed), optional picture; location only while sharing, a journey or an SOS is on; battery, permission state, phone model; check-ins, reminders, emergency contacts; support messages.
+**Collected:** name, mobile number, password (hashed), optional picture and email; location only while sharing, a journey or an SOS is on; battery, permission state, phone model; check-ins, reminders, emergency contacts; support messages.
 **Never collected:** microphone, camera, messages, call log, phone contacts, advertising id.
 
 **Who sees location:** only the people the adult chose; for a child, the guardians and people they chose. Staff do not. SOS goes to emergency contacts and, if nobody answers, to other adult members.
@@ -18,5 +18,5 @@ Draft for the privacy page and the Play Store form. Have a lawyer check it befor
 
 ## Google Play
 - Background location: needs the declaration form and a short video showing the in-app text ("Location permission"), then sharing working with the app closed.
-- Data safety: location, name, phone number, device details; encrypted in transit; deletion available in the app. Google also asks for a web page about deletion.
+- Data safety: location, name, phone number, device details; encrypted in transit; deletion available in the app. The deletion page Google asks for is `/delete-account`.
 - Because children use it, read the Families policy and choose the target age groups carefully.

@@ -27,7 +27,8 @@ export function callList(app) {
     : h('div.card', h('p.dim', t('contacts_empty')), app.me.kind === 'adult' && h('a.btn.w', { href: '#contacts' }, t('add_contact'))), cs.length > 0 && h('a.btn.w', { href: links.sms }, icon('message-square'), t('sms_all')),
     h('div.card', h('p.dim', t('no_services')), h('div.wrap', local.map((n) => h('a.btn.s', { href: `tel:${n.phone}` }, icon('phone'), n.name, ' ', h('span.ltr', n.phone)))), h('p.dim', t('numbers_note'))));
 }
-export const people = (s) => (s.recipients.length ? h('div', s.recipients.map((r) => h('div.item', h('div.g', h('b', r.name), r.note && h('div.dim', r.note)), h(`span.tag.${r.status === 'acknowledged' ? 'g' : r.status === 'delivered' ? 'b' : 'a'}`, t(`st_${r.status}`))))) : h('p', h('b', t('nobody_to_tell'))));
+const texted = (s) => (s.sms || []).map((m) => h('div.item', h('b.g', m.name), h(`span.tag.${m.status === 'failed' ? 'r' : 'a'}`, t(m.status === 'failed' ? 'sms_failed' : 'sms_accepted'))));
+export const people = (s) => (s.recipients.length ? h('div', s.recipients.map((r) => h('div.item', h('div.g', h('b', r.name), r.note && h('div.dim', r.note)), h(`span.tag.${r.status === 'acknowledged' ? 'g' : r.status === 'delivered' ? 'b' : 'a'}`, t(`st_${r.status}`)))), texted(s)) : h('div', h('p', h('b', t('nobody_to_tell'))), texted(s)));
 const closeIt = async (app, s, as, q) => { if (!(await ask(t(q), t('yes'), as === 'cancelled' ? 'p' : 'r'))) return; await api('POST', `/families/${app.fid}/sos/${s.id}/close`, { confirm: true, as }); if (s.user_id === app.me.id) { store.set('sos', null); place = null; if (native) native.sosMode({ on: false }).catch(() => {}); } await app.refresh(); app.startLocation(); };
 
 export function sosPage(app) {

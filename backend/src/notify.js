@@ -1,5 +1,6 @@
 // In-app notifications + optional Firebase push. "Delivered" is written only when the person's own device confirms it.
 import { id, J, b64, unb64, clock, MIN, setting } from './lib.js';
+import { emailUrgent, usable } from './outbound.js';
 
 export const CATS = ['sos', 'arrive', 'depart', 'missed', 'checkin', 'journey', 'battery', 'offline', 'location', 'invite', 'member', 'reminder', 'support'];
 const FORCED = new Set(['sos', 'support', 'member']); // cannot be switched off
@@ -50,16 +51,27 @@ async function accessToken(c) {
   const j = await r.json(); cached = { token: j.access_token, exp: c.now + j.expires_in * 1000, key: sa.client_email };
   return { token: j.access_token, project: sa.project_id };
 }
-/** Sends to Firebase. push_status: sent = Firebase accepted it (NOT proof the phone showed it), no_push = no key or no device. */
+// ---- browser push (free, no Firebase account): an empty wake-up call; the browser then fetches its alerts itself, so no text passes through the push company ----
+export const vapid = (env) => { const k = J(env.VAPID_PRIVATE_JWK || '', null); return k?.d ? { jwk: k, pub: b64(new Uint8Array([4, ...unb64(k.x), ...unb64(k.y)])) } : null; };
+export const pushHost = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.port && /^(fcm\.googleapis\.com|web\.push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)$/.test(x.hostname) ? x.href : null; } catch { return null; } };
+async function wake(c, v, endpoint, urgent) {
+  const enc = (o) => b64(new TextEncoder().encode(JSON.stringify(o))), head = `${enc({ alg: 'ES256', typ: 'JWT' })}.${enc({ aud: new URL(endpoint).origin, exp: Math.floor(c.now / 1000) + 43200, sub: c.env.VAPID_SUBJECT || 'mailto:sajji007@gmail.com' })}`;
+  const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: v.jwk.d, x: v.jwk.x, y: v.jwk.y }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']), sig = b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(head)));
+  return fetch(endpoint, { method: 'POST', headers: { authorization: `vapid t=${head}.${sig}, k=${v.pub}`, ttl: urgent ? '3600' : '86400', urgency: urgent ? 'high' : 'normal', 'content-length': '0' } });
+}
+/** Sends to Firebase and browsers. push_status: sent = Firebase accepted it (NOT proof the phone showed it), no_push = no key or no device. */
 export async function push(c, nids) {
-  const rows = await c.db.all(`SELECT n.*, u.lang, COALESCE(f.tz_offset,300) tz FROM notifications n JOIN users u ON u.id=n.user_id LEFT JOIN families f ON f.id=n.family_id
+  const rows = await c.db.all(`SELECT n.*, u.lang, u.email, COALESCE(f.tz_offset,300) tz FROM notifications n JOIN users u ON u.id=n.user_id LEFT JOIN families f ON f.id=n.family_id
     WHERE n.id IN (SELECT value FROM json_each(?)) AND n.delivered_at IS NULL`, JSON.stringify(nids));
   if (!rows.length) return;
   let auth = null; try { auth = await accessToken(c); } catch { /* treated as not configured */ }
-  const tpl = await templates(c);
+  const tpl = await templates(c), v = vapid(c.env);
   for (const n of rows) {
+    await emailUrgent(c, n, render(tpl, n, n.lang, n.tz), n.email);
+    const webs = v ? await c.db.all("SELECT id,web_push FROM devices WHERE user_id=? AND web_push IS NOT NULL AND status='active'", n.user_id) : [];
     const devs = auth ? await c.db.all("SELECT id,push_token FROM devices WHERE user_id=? AND push_token IS NOT NULL AND status='active'", n.user_id) : [];
     let sent = 0;
+    for (const d of webs) try { const r = await wake(c, v, d.web_push, n.urgent); if (r.ok) sent++; else if (r.status === 404 || r.status === 410) await c.db.run('UPDATE devices SET web_push=NULL WHERE id=?', d.id); } catch { /* retried by the minute job */ }
     for (const d of devs) {
       const m = render(tpl, n, n.lang, n.tz);
       try {
@@ -71,7 +83,7 @@ export async function push(c, nids) {
         else if (r.status === 404 || (r.status === 400 && (await r.text()).includes('registration token'))) await c.db.run('UPDATE devices SET push_token=NULL WHERE id=?', d.id);
       } catch { /* retried by the minute job */ }
     }
-    await c.db.run('UPDATE notifications SET push_status=?, push_tries=push_tries+1 WHERE id=?', sent ? 'sent' : devs.length ? 'failed' : 'no_push', n.id);
+    await c.db.run('UPDATE notifications SET push_status=?, push_tries=push_tries+1 WHERE id=?', sent ? 'sent' : devs.length + webs.length ? 'failed' : 'no_push', n.id);
   }
 }
 /** A device or open app says it has these alerts. Also marks the SOS recipient row as delivered. */
@@ -82,4 +94,4 @@ export async function delivered(c, userId, nids, read) {
     c.db.p(`UPDATE sos_recipients SET delivered_at=COALESCE(delivered_at,?1) WHERE user_id=?2 AND sos_id IN
       (SELECT ref FROM notifications WHERE user_id=?2 AND tkey='sos' AND id IN (SELECT value FROM json_each(?3)))`, c.now, userId, l)]);
 }
-export const channels = async (c) => ({ push: !!J(c.env.FCM_SERVICE_ACCOUNT || '', null)?.private_key && !!(await setting(c, 'firebase')), sms: false, email: false });
+export const channels = async (c) => ({ push: !!J(c.env.FCM_SERVICE_ACCOUNT || '', null)?.private_key && !!(await setting(c, 'firebase')), web: !!vapid(c.env), sms: await usable(c, 'sms'), email: await usable(c, 'email') });

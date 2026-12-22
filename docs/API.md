@@ -1,6 +1,6 @@
 # API
 
-Made by `node scripts/api-doc.mjs`. 102 routes.
+Made by `node scripts/api-doc.mjs`. 105 routes.
 
 - JSON in and out. Every request that changes something needs the header `x-sm: 1`.
 - Website: HttpOnly cookie. Android: `Authorization: Bearer`. The phone's background part uses a separate device token that can only send location and status and collect alerts.
@@ -18,7 +18,7 @@ Made by `node scripts/api-doc.mjs`. 102 routes.
 | POST | `/api/auth/recover` | anyone | `login`, `recovery_code`, `password` |
 | POST | `/api/auth/logout` | signed-in person | `device_id` |
 | GET | `/api/me` | signed-in person |  |
-| PUT | `/api/me` | signed-in person | `name`, `avatar`, `lang`, `large_text`, `sos_message` |
+| PUT | `/api/me` | signed-in person | `name`, `avatar`, `lang`, `large_text`, `email`, `sos_message` |
 | POST | `/api/me/password` | signed-in person | `old`, `password` |
 | GET | `/api/me/export` | signed-in person |  |
 | DELETE | `/api/me` | signed-in person | `password` |
@@ -83,9 +83,12 @@ Made by `node scripts/api-doc.mjs`. 102 routes.
 | Method | Path | Who | Body fields |
 |---|---|---|---|
 | POST | `/api/admin/setup` | anyone | `setup_key`, `password`, `email`, `name` |
-| POST | `/api/admin/login` | anyone | `email`, `password` |
+| POST | `/api/admin/login` | anyone | `email`, `password`, `code` |
 | POST | `/api/admin/logout` | any staff |  |
 | GET | `/api/admin/me` | any staff |  |
+| POST | `/api/admin/totp/start` | any staff |  |
+| POST | `/api/admin/totp/confirm` | any staff | `code` |
+| POST | `/api/admin/totp/off` | any staff | `code` |
 | GET | `/api/admin/dashboard` | staff with "reports" |  |
 | GET | `/api/admin/users` | staff with "users" |  |
 | PUT | `/api/admin/users/:x` | staff with "users" | `status`, `reason` |
@@ -117,5 +120,5 @@ Made by `node scripts/api-doc.mjs`. 102 routes.
 | PUT | `/api/admin/flags/:x` | staff with "settings" | `enabled` |
 | GET | `/api/admin/staff` | Super Admin |  |
 | POST | `/api/admin/staff` | Super Admin | `password`, `email`, `name`, `perms` |
-| PUT | `/api/admin/staff/:x` | Super Admin | `status`, `perms` |
+| PUT | `/api/admin/staff/:x` | Super Admin | `status`, `perms`, `reset_totp` |
 | GET | `/api/admin/audit` | staff with "audit" |  |

@@ -1,5 +1,5 @@
 # Daily encrypted backup at about 3:20 AM Pakistan time, restored in memory as a check, kept 14 days in this repository's Actions.
-# Does nothing until the secrets CLOUDFLARE_API_TOKEN and BACKUP_KEY exist. Runs ONLY in a private repository: in a public one anybody could download the (encrypted) file.
+# Does nothing until the secrets CLOUDFLARE_API_TOKEN and MUHAFIZ_SECRETS exist. Runs ONLY in a private repository: in a public one anybody could download the (encrypted) file.
 name: Daily backup
 on:
   schedule: [{ cron: '20 22 * * *' }]
@@ -9,10 +9,10 @@ jobs:
   backup:
     if: github.event.repository.private # a PUBLIC repository would let anyone download the backup file
     runs-on: ubuntu-latest
-    env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', BACKUP_KEY: '${{ secrets.BACKUP_KEY }}', WRANGLER_SEND_METRICS: 'false' }
+    env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', MUHAFIZ_SECRETS: '${{ secrets.MUHAFIZ_SECRETS }}', WRANGLER_SEND_METRICS: 'false' }
     steps:
       - id: ready
-        run: if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$BACKUP_KEY" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "::notice::Backup is not set up yet"; fi
+        run: if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$MUHAFIZ_SECRETS" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "::notice::Backup is not set up yet"; fi
       - if: steps.ready.outputs.yes
         uses: actions/checkout@v4
       - if: steps.ready.outputs.yes
@@ -22,7 +22,7 @@ jobs:
         run: |
           npm --prefix backend ci
           id=$(cd backend && npx wrangler d1 list --json | jq -r '.[] | select(.name=="smart-muhafiz") | .uuid'); [ -n "$id" ] || { echo "::notice::No database yet"; exit 0; }
-          sed -i "s/REPLACE_WITH_DATABASE_ID/$id/" backend/wrangler.toml; node scripts/backup.mjs make
+          sed -i "s/REPLACE_WITH_DATABASE_ID/$id/" backend/wrangler.toml; source scripts/ci-secrets.sh; node scripts/backup.mjs make
       - if: steps.ready.outputs.yes
         uses: actions/upload-artifact@v4
         with: { name: muhafiz-backup, path: backups/*.enc, retention-days: 14, if-no-files-found: ignore }

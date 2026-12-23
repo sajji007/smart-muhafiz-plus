@@ -9,6 +9,6 @@
 | Number check by OTP | Not included | Needs paid SMS. A person marks "I called, number is right" |
 | Online card / wallet payment | Not included | Needs a merchant account. Transaction number is sent and staff approve it |
 | Contacting police, ambulance or Rescue | Not included on purpose | No authorized integration. Call buttons only |
-| Daily backup | Workflow ready | Starts by itself when the repository has `CLOUDFLARE_API_TOKEN` and `BACKUP_KEY` |
+| Daily backup | Workflow ready | Starts by itself when the repository has `CLOUDFLARE_API_TOKEN` and `MUHAFIZ_SECRETS`, and is private |
 | iOS | Not started | The pages are shared; the background part must be written for iOS, and an Apple developer account is needed |
 | Exact zone borders, uninterrupted tracking | Not possible | GPS and Android limits. The app says so to users |

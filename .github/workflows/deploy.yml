@@ -1,6 +1,6 @@
 # Puts the server, family web app and admin panel on Cloudflare. ONLY by hand, after the owner agrees.
 # Repository secrets: CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template + Account / D1 / Edit).
-# First time also: PEPPER and ADMIN_SETUP_KEY (two different long random texts, 32+ characters). NEVER change PEPPER later: all passwords would stop working.
+# and MUHAFIZ_SECRETS: the whole text of the file made by scripts/make-secrets.mjs. NEVER change it later: all passwords would stop working.
 name: Deploy to Cloudflare
 on:
   workflow_dispatch:
@@ -20,6 +20,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm --prefix backend ci && npm run build && npm test
+      - name: Check the secrets before touching anything
+        working-directory: backend
+        env: { MUHAFIZ_SECRETS: '${{ secrets.MUHAFIZ_SECRETS }}' }
+        run: |
+          source ../scripts/ci-secrets.sh; bad=0
+          for n in CLOUDFLARE_API_TOKEN MUHAFIZ_SECRETS; do if [ -z "${!n}" ]; then echo "::error::Secret missing: $n"; bad=1; fi; done
+          if [ -n "$MUHAFIZ_SECRETS" ]; then for n in PEPPER ADMIN_SETUP_KEY VAPID_PRIVATE_JWK; do v="${!n:-}"; [ ${#v} -ge 32 ] || { echo "::error::MUHAFIZ_SECRETS does not contain a complete $n"; bad=1; }; done; fi
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then npx wrangler d1 list --json > /dev/null 2>/tmp/e || { echo "::error::Cloudflare did not accept the token for D1. It needs Account / D1 / Edit."; bad=1; }; fi
+          exit $bad
       - name: Database
         working-directory: backend
         run: |
@@ -28,10 +37,11 @@ jobs:
           sed -i "s/REPLACE_WITH_DATABASE_ID/$id/" wrangler.toml; npx wrangler d1 migrations apply smart-muhafiz --remote
       - name: Server
         working-directory: backend
-        env: { DOMAIN: '${{ inputs.domain }}', PEPPER: '${{ secrets.PEPPER }}', ADMIN_SETUP_KEY: '${{ secrets.ADMIN_SETUP_KEY }}', FCM: "${{ secrets.FCM_SERVICE_ACCOUNT }}", VAPID_PRIVATE_JWK: "${{ secrets.VAPID_PRIVATE_JWK }}", SMS_GATEWAY_URL: "${{ secrets.SMS_GATEWAY_URL }}", SMS_GATEWAY_TOKEN: "${{ secrets.SMS_GATEWAY_TOKEN }}", EMAIL_API_KEY: "${{ secrets.EMAIL_API_KEY }}", EMAIL_FROM: "${{ secrets.EMAIL_FROM }}" }
+        env: { DOMAIN: '${{ inputs.domain }}', MUHAFIZ_SECRETS: '${{ secrets.MUHAFIZ_SECRETS }}', FCM: "${{ secrets.FCM_SERVICE_ACCOUNT }}", SMS_GATEWAY_URL: "${{ secrets.SMS_GATEWAY_URL }}", SMS_GATEWAY_TOKEN: "${{ secrets.SMS_GATEWAY_TOKEN }}", EMAIL_API_KEY: "${{ secrets.EMAIL_API_KEY }}", EMAIL_FROM: "${{ secrets.EMAIL_FROM }}" }
         run: |
+          source ../scripts/ci-secrets.sh
           if [ -n "$DOMAIN" ]; then echo "$DOMAIN" | grep -Eq '^[a-z0-9.-]+$' || exit 1; sed -i "s/^workers_dev = true/workers_dev = true\nroutes = [{ pattern = \"$DOMAIN\", custom_domain = true }]/" wrangler.toml; fi
           npx wrangler deploy
-          for n in PEPPER ADMIN_SETUP_KEY; do npx wrangler secret list | grep -q "\"$n\"" && continue; v="${!n}"; [ ${#v} -ge 32 ] || { echo "::error::Add the repository secret $n (32+ characters)"; exit 1; }; printf %s "$v" | npx wrangler secret put $n; done
+          for n in PEPPER ADMIN_SETUP_KEY; do npx wrangler secret list | grep -q "\"$n\"" && continue; v="${!n}"; [ ${#v} -ge 32 ] || { echo "::error::$n is missing in MUHAFIZ_SECRETS"; exit 1; }; printf %s "$v" | npx wrangler secret put $n; done
           [ -z "$FCM" ] || printf %s "$FCM" | npx wrangler secret put FCM_SERVICE_ACCOUNT
           for n in VAPID_PRIVATE_JWK SMS_GATEWAY_URL SMS_GATEWAY_TOKEN EMAIL_API_KEY EMAIL_FROM; do [ -z "${!n}" ] || printf %s "${!n}" | npx wrangler secret put $n; done

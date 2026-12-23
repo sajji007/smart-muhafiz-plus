@@ -3,7 +3,7 @@ Nothing here has been done yet. Everything starts by hand, after the owner's yes
 
 1. **GitHub:** make a repository (private is better: the daily backup runs only there) `smart-muhafiz-plus` and upload this project.
 2. **Cloudflare token:** My Profile > API Tokens > "Edit Cloudflare Workers", add Account / D1 / Edit. Save it as the repository secret `CLOUDFLARE_API_TOKEN`.
-3. **Secrets:** run `node scripts/make-secrets.mjs FOLDER` once and copy `PEPPER`, `ADMIN_SETUP_KEY`, `BACKUP_KEY` and `VAPID_PRIVATE_JWK` into the repository secrets. Keep the file safe; PEPPER must never change.
+3. **Secrets:** run `node scripts/make-secrets.mjs FOLDER` once and paste the whole text of that file as ONE repository secret named `MUHAFIZ_SECRETS`. Keep the file safe; PEPPER must never change.
 4. **Deploy:** Actions > "Deploy to Cloudflare" > type `DEPLOY`, domain e.g. `muhafiz.zahi.pk`. The workflow tests, makes the database, then publishes.
 5. **First admin:** open `https://ADDRESS/admin/#setup`, enter the set-up key, email and a 12+ character password. This works only once. Then switch on two-step sign-in from the menu.
 6. **Firebase (instant alerts, free):** new project > add Android app `pk.zahi.muhafiz` > copy API key, App ID, Project ID, Sender ID into admin Settings. Project settings > Service accounts > new private key; save the whole JSON as the secret `FCM_SERVICE_ACCOUNT` and deploy again.
